@@ -287,14 +287,17 @@ export async function findOrganizationByIdUncached(
 }
 
 /**
- * Find an organization by ID (cacheable)
- * When the organization has 0 credits, refetch without cache to ensure
- * no delay in reflecting topups and usage updates.
+ * Find an organization by ID using only the cached path (no 0-credit bypass).
+ *
+ * Use this when a slightly stale view is acceptable and a guaranteed cache hit
+ * matters more than fresh credits (e.g. checking the org `plan` for rate
+ * limiting). For credit/billing decisions use {@link findOrganizationById},
+ * which refetches uncached when credits are exhausted.
  */
-export async function findOrganizationById(
+export async function findOrganizationCachedById(
 	id: string,
 ): Promise<Organization | undefined> {
-	const org = await swrWrap(`org:${id}`, [organizationTableName], async () => {
+	return await swrWrap(`org:${id}`, [organizationTableName], async () => {
 		const results = await db
 			.select()
 			.from(organizationTable)
@@ -302,6 +305,17 @@ export async function findOrganizationById(
 			.limit(1);
 		return results[0];
 	});
+}
+
+/**
+ * Find an organization by ID (cacheable)
+ * When the organization has 0 credits, refetch without cache to ensure
+ * no delay in reflecting topups and usage updates.
+ */
+export async function findOrganizationById(
+	id: string,
+): Promise<Organization | undefined> {
+	const org = await findOrganizationCachedById(id);
 
 	// If org has 0 or negative credits, refetch without cache
 	// to ensure topups are reflected immediately
