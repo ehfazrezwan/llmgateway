@@ -1,5 +1,7 @@
 import * as crypto from "node:crypto";
 
+import { GoogleAuth } from "google-auth-library";
+
 import { redisClient } from "@llmgateway/cache";
 import { logger } from "@llmgateway/logger";
 
@@ -98,10 +100,63 @@ async function fetchNewToken(sa: ServiceAccountKey): Promise<string> {
 	return data.access_token;
 }
 
+// ─────────────────────────────────────────────────────────────
+// Application Default Credentials (ADC) fallback.
+//
+// When no inline service-account JSON key is configured, fall back to
+// Google Application Default Credentials. This lets the gateway authenticate
+// to Vertex via GKE Workload Identity (or a local `gcloud auth
+// application-default login`) without a pasted SA key. ADC failures degrade
+// gracefully to `null` so the normal "no token" handling applies.
+// ─────────────────────────────────────────────────────────────
+const ADC_FRESHNESS_BUFFER_MS = 5 * 60 * 1000;
+const ADC_DEFAULT_TTL_MS = 55 * 60 * 1000;
+
+let adcAuth: GoogleAuth | null = null;
+let adcMemoryCache: { token: string; expiresAt: number } | null = null;
+
+async function getAdcAccessToken(): Promise<string | null> {
+	const now = Date.now();
+	// 5-minute freshness buffer before expiry
+	if (
+		adcMemoryCache &&
+		adcMemoryCache.expiresAt > now + ADC_FRESHNESS_BUFFER_MS
+	) {
+		return adcMemoryCache.token;
+	}
+
+	try {
+		if (!adcAuth) {
+			adcAuth = new GoogleAuth({
+				scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+			});
+		}
+		const client = await adcAuth.getClient();
+		const accessTokenResponse = await client.getAccessToken();
+		if (!accessTokenResponse.token) {
+			return null;
+		}
+		const credentials = client.credentials;
+		const expiresAt = credentials.expiry_date || now + ADC_DEFAULT_TTL_MS;
+		adcMemoryCache = { token: accessTokenResponse.token, expiresAt };
+		logger.debug("Obtained Google Vertex access token via ADC", {
+			expiresAt: new Date(expiresAt).toISOString(),
+		});
+		return accessTokenResponse.token;
+	} catch (err) {
+		logger.error(
+			"Failed to get Google Vertex access token via ADC. Ensure Workload Identity is configured or run 'gcloud auth application-default login'.",
+			err instanceof Error ? err : new Error(String(err)),
+		);
+		return null;
+	}
+}
+
 export async function getGcpAccessToken(): Promise<string | null> {
 	const sa = getServiceAccountKey();
 	if (!sa) {
-		return null;
+		// No inline SA key — fall back to Application Default Credentials.
+		return await getAdcAccessToken();
 	}
 
 	if (memoryCache && memoryCache.expiresAt > Date.now()) {

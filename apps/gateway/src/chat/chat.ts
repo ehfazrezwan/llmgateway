@@ -4251,6 +4251,17 @@ chat.openapi(completions, async (c) => {
 		if (gcpToken) {
 			usedToken = gcpToken;
 		}
+	} else if (
+		usedProvider === "google-vertex" &&
+		(!usedToken || usedToken === "adc")
+	) {
+		// Google Vertex via Application Default Credentials (Workload Identity).
+		// When no provider key is configured (or the "adc" sentinel is used),
+		// mint a short-lived access token via ADC / a service-account key.
+		const gcpToken = await getGcpAccessToken();
+		if (gcpToken) {
+			usedToken = gcpToken;
+		}
 	}
 
 	// Check email verification and rate limits for free models (only when using credits/environment tokens)

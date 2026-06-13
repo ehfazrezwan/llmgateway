@@ -45,6 +45,12 @@ export function getProviderHeaders(
 		case "glacier":
 			return requestIdHeader;
 		case "google-vertex": {
+			// Vertex authenticates with an OAuth2 bearer access token, minted from a
+			// service-account key or Application Default Credentials (Workload
+			// Identity). When present, send it as the Authorization header.
+			const vertexBase: Record<string, string> = token
+				? { ...requestIdHeader, Authorization: `Bearer ${token}` }
+				: requestIdHeader;
 			// Map the OpenAI-compatible `service_tier` to Vertex's Flex / Priority
 			// PayGo header. Only "flex" and "priority" are valid; standard/default
 			// requests omit the header. Flex and Priority PayGo are served only on
@@ -54,11 +60,11 @@ export function getProviderHeaders(
 				options?.serviceTier === "priority"
 			) {
 				return {
-					...requestIdHeader,
+					...vertexBase,
 					"X-Vertex-AI-LLM-Shared-Request-Type": options.serviceTier,
 				};
 			}
-			return requestIdHeader;
+			return vertexBase;
 		}
 		case "quartz":
 			return requestIdHeader;
