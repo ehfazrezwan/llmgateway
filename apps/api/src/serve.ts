@@ -1,5 +1,6 @@
 import { serve, type ServerType } from "@hono/node-server";
 
+import { startVertexAdcEnvRefresher } from "@llmgateway/actions";
 import { closeDatabase, runMigrations, setQueryTags } from "@llmgateway/db";
 import {
 	initializeInstrumentation,
@@ -39,6 +40,10 @@ async function startServer() {
 
 	// Tag every DB query with the originating service for Cloud SQL Query Insights
 	setQueryTags({ application: "api" });
+
+	// LLM_GOOGLE_VERTEX_API_KEY=adc: provider-key validation and model
+	// verification call Vertex with the env credential.
+	await startVertexAdcEnvRefresher();
 
 	// Initialize tracing for API service
 	try {

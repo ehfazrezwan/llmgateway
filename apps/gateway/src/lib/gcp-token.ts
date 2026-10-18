@@ -1,6 +1,10 @@
 import * as crypto from "node:crypto";
 
-import { GOOGLE_OAUTH_TOKEN_URI } from "@llmgateway/actions";
+import {
+	GOOGLE_OAUTH_TOKEN_URI,
+	getAdcAccessToken,
+	isAdcSentinel,
+} from "@llmgateway/actions";
 import { redisClient } from "@llmgateway/cache";
 import { logger } from "@llmgateway/logger";
 import {
@@ -39,7 +43,9 @@ function getServiceAccountKey(
 	}
 
 	const inlineJson = process.env[envVarName];
-	if (!inlineJson) {
+	// The "adc" sentinel means no inline key: getGcpAccessToken() uses
+	// Application Default Credentials (Workload Identity) instead.
+	if (!inlineJson || isAdcSentinel(inlineJson)) {
 		return null;
 	}
 
@@ -119,6 +125,14 @@ export async function getGcpAccessToken(
 	const envVarName = resolveEnvVarName(variant);
 	const sa = getServiceAccountKey(variant);
 	if (!sa) {
+		if (isAdcSentinel(process.env[envVarName])) {
+			try {
+				return await getAdcAccessToken();
+			} catch {
+				// Logged by getAdcAccessToken; fall through to "no token".
+				return null;
+			}
+		}
 		return null;
 	}
 

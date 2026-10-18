@@ -1,6 +1,9 @@
 import { createAdaptorServer, serve } from "@hono/node-server";
 
-import { startProviderEnvInventoryPublisher } from "@llmgateway/actions";
+import {
+	startProviderEnvInventoryPublisher,
+	startVertexAdcEnvRefresher,
+} from "@llmgateway/actions";
 import { redisClient, storageRedisClient } from "@llmgateway/cache";
 import { closeDatabase, setQueryTags } from "@llmgateway/db";
 import {
@@ -51,6 +54,7 @@ let sdk: NodeSDK | null = null;
 let metricsServer: ServerType | null = null;
 let realtime: RealtimeServer | null = null;
 let stopEnvInventoryPublisher: (() => void) | null = null;
+let stopVertexAdcRefresher: (() => void) | null = null;
 
 async function startServer() {
 	// IAM IP allow-lists fail closed without a client IP, so refuse to serve
@@ -61,6 +65,10 @@ async function startServer() {
 	setQueryTags({ application: "gateway" });
 
 	installUpstreamDispatcher();
+
+	// LLM_GOOGLE_VERTEX_API_KEY=adc: hold a live Workload Identity token in the
+	// env var before the first request is served.
+	stopVertexAdcRefresher = await startVertexAdcEnvRefresher();
 
 	// Initialize tracing for gateway service
 	try {
@@ -222,6 +230,8 @@ const gracefulShutdown = async (signal: string, server: ServerType) => {
 	// expires on its own once no gateway is publishing.
 	stopEnvInventoryPublisher?.();
 	stopEnvInventoryPublisher = null;
+	stopVertexAdcRefresher?.();
+	stopVertexAdcRefresher = null;
 
 	try {
 		// Stop accepting new realtime sessions, then let the live calls hang up

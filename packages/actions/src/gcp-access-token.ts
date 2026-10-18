@@ -4,6 +4,8 @@ import { redisClient } from "@llmgateway/cache";
 import { logger } from "@llmgateway/logger";
 import { getApiKeyHashSecret } from "@llmgateway/shared/api-key-hash";
 
+import { getAdcAccessToken, isAdcSentinel } from "./gcp-adc.js";
+
 interface ServiceAccountKey {
 	client_email: string;
 	private_key: string;
@@ -148,6 +150,12 @@ export async function getGcpServiceAccountAccessToken(
 	serviceAccountJson: string,
 	abortSignal?: AbortSignal,
 ): Promise<string> {
+	// "adc" sentinel: authenticate via Application Default Credentials
+	// (Workload Identity) instead of a service-account key.
+	if (isAdcSentinel(serviceAccountJson)) {
+		return await withAbortSignal(getAdcAccessToken(), abortSignal);
+	}
+
 	const sa = parseServiceAccount(serviceAccountJson);
 	if (!sa) {
 		throw new Error(
@@ -197,6 +205,9 @@ export async function getGcpServiceAccountAccessToken(
 export function getGcpServiceAccountProjectId(
 	serviceAccountJson: string,
 ): string | null {
+	if (isAdcSentinel(serviceAccountJson)) {
+		return null;
+	}
 	const sa = parseServiceAccount(serviceAccountJson);
 	return sa?.project_id ?? null;
 }

@@ -12,6 +12,7 @@ import {
 	loadActiveDataStream,
 	releaseTopUpReservation,
 	runDataStream,
+	startVertexAdcEnvRefresher,
 } from "@llmgateway/actions";
 import {
 	closeRedisClient,
@@ -3594,6 +3595,10 @@ export async function startWorker() {
 	isWorkerRunning = true;
 	resetShutdown();
 	logger.info("Starting worker application...");
+
+	// LLM_GOOGLE_VERTEX_API_KEY=adc: video job polling calls Vertex with the
+	// env credential.
+	await startVertexAdcEnvRefresher();
 
 	// Initialize providers and models sync - must complete before other stats syncs
 	try {
